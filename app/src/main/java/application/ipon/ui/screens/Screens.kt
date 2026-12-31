@@ -18,6 +18,7 @@ import application.ipon.data.*
 import application.ipon.ui.components.*
 import application.ipon.utils.*
 import application.ipon.viewmodel.*
+import application.ipon.viewmodel.State
 import java.time.LocalDate
 
 @Composable
@@ -65,7 +66,7 @@ private fun Confirm(text: String, dismiss: () -> Unit, ok: () -> Unit) = AlertDi
 @Composable
 fun Challenges(s: State, vm: IponViewModel) {
     var create by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var money by remember { mutableStateOf<Pair<Goal, Int>?>(null) }
+    var entry by remember { mutableStateOf<Pair<Goal, Int>?>(null) }
     var remove by remember { mutableStateOf<Goal?>(null) }
     Page {
         item { Title("Challenges") }
@@ -81,8 +82,8 @@ fun Challenges(s: State, vm: IponViewModel) {
                 Text("${money(saved)} of ${money(g.target)}")
                 LinearProgressIndicator(progress = { (saved.toFloat() / g.target).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 Row {
-                    TextButton({ money = g to 1 }, enabled = !g.paused) { Text("Deposit") }
-                    TextButton({ money = g to -1 }, enabled = !g.paused && saved > 0) { Text("Withdraw") }
+                    TextButton({ entry = g to 1 }, enabled = !g.paused) { Text("Deposit") }
+                    TextButton({ entry = g to -1 }, enabled = !g.paused && saved > 0) { Text("Withdraw") }
                 }
                 Row {
                     TextButton({ vm.toggle(g) }) { Text(if (g.paused) "Resume" else "Pause") }
@@ -95,7 +96,7 @@ fun Challenges(s: State, vm: IponViewModel) {
         if (name.isNotEmpty()) vm.create(name, c)
         name.isNotEmpty()
     } }
-    money?.let { (g, sign) -> AmountDialog(if (sign > 0) "Deposit" else "Withdraw", "Note", "", "", { money = null }) { note, c ->
+    entry?.let { (g, sign) -> AmountDialog(if (sign > 0) "Deposit" else "Withdraw", "Note", "", "", { entry = null }) { note, c ->
         val valid = sign > 0 || c <= s.saved(g.id)
         if (valid) vm.record(g, c * sign, note)
         valid
