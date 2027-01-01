@@ -22,26 +22,7 @@ import application.ipon.viewmodel.State
 import java.time.LocalDate
 
 @Composable
-private fun Page(content: LazyListScope.() -> Unit) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-
-@Composable
-fun Home(s: State, start: () -> Unit) = Page {
-    val today = LocalDate.now().toEpochDay()
-    item { Title("Kumusta, ipon tayo!") }
-    item { Ring(if (s.target > 0) s.total.toFloat() / s.target else 0f) }
-    item { Panel {
-        Text("Total savings"); Title(money(s.total))
-        Text("Goal: ${money(s.target)}")
-        Text("Streak: ${streak(s.txs.filter { it.amount > 0 }.map { it.day }.toSet(), today)} days")
-        Text("Active challenges: ${s.goals.count { !it.paused }}")
-        Button(start) { Text("Add savings") }
-    } }
-    val badges = listOfNotNull("First deposit".takeIf { s.txs.any { it.amount > 0 } }, "First ₱1,000".takeIf { s.total >= 100000 },
-        "Halfway there".takeIf { s.target > 0 && s.total * 2 >= s.target }, "Goal completed".takeIf { s.goals.any { s.saved(it.id) >= it.target } })
-    if (badges.isNotEmpty()) item { Panel { Text("Badges"); badges.forEach { Text("🏅 $it") } } }
-    if (s.txs.isNotEmpty()) item { Title("Recent") }
-    items(s.txs.take(5)) { t -> Panel { Text(money(t.amount)); Text(s.goals.find { it.id == t.goalId }?.name ?: "") } }
-}
+fun Page(content: LazyListScope.() -> Unit) = LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 
 @Composable
 private fun AmountDialog(title: String, label: String, initialText: String, initialAmount: String, dismiss: () -> Unit, ok: (String, Long) -> Boolean) {
@@ -68,18 +49,28 @@ fun Challenges(s: State, vm: IponViewModel) {
     var create by remember { mutableStateOf<Pair<String, String>?>(null) }
     var entry by remember { mutableStateOf<Pair<Goal, Int>?>(null) }
     var remove by remember { mutableStateOf<Goal?>(null) }
+    var sort by remember { mutableStateOf("Newest") }
+    var edit by remember { mutableStateOf<Goal?>(null) }
+    val shown = when (sort) {
+        "Most progress" -> s.goals.sortedByDescending { s.saved(it.id).toDouble() / it.target }
+        "Least progress" -> s.goals.sortedBy { s.saved(it.id).toDouble() / it.target }
+        "Target" -> s.goals.sortedByDescending { it.target }
+        else -> s.goals
+    }
     Page {
         item { Title("Challenges") }
+        item { Chips(listOf("Newest", "Most progress", "Least progress", "Target"), sort) { sort = it } }
         item { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Custom" to "", "30-Day" to "3000", "52-Week" to "13780", "Daily" to "1500", "Emergency Fund" to "10000", "New Phone" to "15000", "Travel" to "20000")
                 .forEach { (n, a) -> AssistChip({ create = (if (n == "Custom") "" else n) to a }, { Text(n) }) }
         } }
         if (s.goals.isEmpty()) item { Text("Tap a preset above to start your first challenge.") }
-        items(s.goals, key = { it.id }) { g ->
+        items(shown, key = { it.id }) { g ->
             val saved = s.saved(g.id)
             Panel {
                 Text(g.name + if (g.paused) " (paused)" else if (saved >= g.target) " ✅" else "", style = MaterialTheme.typography.titleLarge)
                 Text("${money(saved)} of ${money(g.target)}")
+                Text("${money((g.target - saved).coerceAtLeast(0))} to go, ${saved * 100 / g.target}%")
                 LinearProgressIndicator(progress = { (saved.toFloat() / g.target).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 Row {
                     TextButton({ entry = g to 1 }, enabled = !g.paused) { Text("Deposit") }
@@ -87,6 +78,7 @@ fun Challenges(s: State, vm: IponViewModel) {
                 }
                 Row {
                     TextButton({ vm.toggle(g) }) { Text(if (g.paused) "Resume" else "Pause") }
+                    TextButton({ edit = g }) { Text("Edit") }
                     TextButton({ remove = g }) { Text("Delete") }
                 }
             }
@@ -101,48 +93,90 @@ fun Challenges(s: State, vm: IponViewModel) {
         if (valid) vm.record(g, c * sign, note)
         valid
     } }
+    edit?.let { g -> AmountDialog("Edit challenge", "Name", g.name, plain(g.target), { edit = null }) { name, c ->
+        if (name.isNotEmpty()) vm.edit(g.copy(name = name, target = c))
+        name.isNotEmpty()
+    } }
     remove?.let { g -> Confirm("Delete ${g.name} and its transactions?", { remove = null }) { vm.delete(g) } }
 }
 
 @Composable
 fun Activity(s: State, vm: IponViewModel) {
     var remove by remember { mutableStateOf<Tx?>(null) }
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("All") }
+    var edit by remember { mutableStateOf<Tx?>(null) }
+    val shown = s.txs.filter { t ->
+        (filter == "All" || (filter == "Deposits") == (t.amount > 0)) &&
+            "${t.note} ${s.goals.find { it.id == t.goalId }?.name}".contains(query, ignoreCase = true)
+    }
     Page {
         item { Title("Activity") }
-        if (s.txs.isEmpty()) item { Text("Deposits and withdrawals will appear here.") }
-        items(s.txs, key = { it.id }) { t -> Panel {
+        item { OutlinedTextField(query, { query = it }, label = { Text("Search") }, modifier = Modifier.fillMaxWidth()) }
+        item { Chips(listOf("All", "Deposits", "Withdrawals"), filter) { filter = it } }
+        if (shown.isEmpty()) item { Text("No transactions to show.") }
+        items(shown, key = { it.id }) { t -> Panel {
             Text(money(t.amount), style = MaterialTheme.typography.titleLarge)
             Text("${s.goals.find { it.id == t.goalId }?.name ?: ""}, ${LocalDate.ofEpochDay(t.day)}")
             if (t.note.isNotEmpty()) Text(t.note)
+            TextButton({ edit = t }) { Text("Edit") }
             TextButton({ remove = t }, enabled = s.saved(t.goalId) >= t.amount) { Text("Delete") }
         } }
     }
+    edit?.let { t -> AmountDialog("Edit transaction", "Note", t.note, plain(kotlin.math.abs(t.amount)), { edit = null }) { note, c ->
+        val amount = if (t.amount > 0) c else -c
+        val ok = balanceOk(s.saved(t.goalId), t.amount, amount)
+        if (ok) vm.edit(t.copy(amount = amount, note = note))
+        ok
+    } }
     remove?.let { t -> Confirm("Delete this transaction?", { remove = null }) { vm.delete(t) } }
 }
 
 @Composable
-fun Analytics(s: State) = Page {
+fun Chips(options: List<String>, selected: String, pick: (String) -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o -> FilterChip(selected == o, { pick(o) }, { Text(o) }) }
+    }
+
+@Composable
+fun Analytics(s: State) {
+    var period by remember { mutableStateOf("7 days") }
     val today = LocalDate.now().toEpochDay()
-    val week = (today - 6..today).map { d -> d to s.txs.filter { it.day == d }.sumOf { it.amount } }
-    val max = week.maxOf { kotlin.math.abs(it.second) }.coerceAtLeast(1)
-    item { Title("Analytics") }
-    item { Panel {
-        Text("Deposits: ${money(s.txs.filter { it.amount > 0 }.sumOf { it.amount })}")
-        Text("Withdrawals: ${money(-s.txs.filter { it.amount < 0 }.sumOf { it.amount })}")
-        Text("Net savings: ${money(s.total)}")
-        Text("This month: ${money(s.txs.filter { LocalDate.ofEpochDay(it.day).withDayOfMonth(1) == LocalDate.now().withDayOfMonth(1) }.sumOf { it.amount })}")
-        Text("Challenges completed: ${s.goals.count { s.saved(it.id) >= it.target }} of ${s.goals.size}")
-    } }
-    item { Panel {
-        Text("Last 7 days (net)")
-        Row(Modifier.fillMaxWidth().height(160.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
-            week.forEach { (d, v) -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.width(24.dp).height((130f * kotlin.math.abs(v) / max).dp)
-                    .background(if (v < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary))
-                Text(LocalDate.ofEpochDay(d).dayOfWeek.name.take(3), style = MaterialTheme.typography.labelSmall)
-            } }
-        }
-    } }
+    val days = when (period) {
+        "7 days" -> 7L
+        "30 days" -> 30L
+        "90 days" -> 90L
+        "1 year" -> 365L
+        else -> (today - (s.txs.minOfOrNull { it.day } ?: today) + 1).coerceAtLeast(7)
+    }
+    val txs = s.txs.filter { it.day > today - days }
+    val size = (days + 6) / 7
+    val bars = (6 downTo 0).map { i ->
+        val end = today - i * size
+        end to txs.filter { it.day > end - size && it.day <= end }.sumOf { it.amount }
+    }
+    val max = bars.maxOf { kotlin.math.abs(it.second) }.coerceAtLeast(1)
+    Page {
+        item { Title("Analytics") }
+        item { Chips(listOf("7 days", "30 days", "90 days", "1 year", "All time"), period) { period = it } }
+        if (txs.isEmpty()) item { Text("No transactions in this period yet.") }
+        item { Panel {
+            Text("Deposits: ${money(txs.filter { it.amount > 0 }.sumOf { it.amount })}")
+            Text("Withdrawals: ${money(-txs.filter { it.amount < 0 }.sumOf { it.amount })}")
+            Text("Net: ${money(txs.sumOf { it.amount })}")
+            Text("Challenges completed: ${s.goals.count { s.saved(it.id) >= it.target }} of ${s.goals.size}")
+        } }
+        item { Panel {
+            Text("Net savings, each bar up to $size day(s)")
+            Row(Modifier.fillMaxWidth().height(160.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
+                bars.forEach { (d, v) -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.width(24.dp).height((130f * kotlin.math.abs(v) / max).dp)
+                        .background(if (v < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary))
+                    Text(LocalDate.ofEpochDay(d).let { "${it.monthValue}/${it.dayOfMonth}" }, style = MaterialTheme.typography.labelSmall)
+                } }
+            }
+        } }
+    }
 }
 
 @Composable

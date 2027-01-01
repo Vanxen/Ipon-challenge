@@ -13,3 +13,7 @@ fun streak(days: Set<Long>, today: Long): Int {
     while (d in days) { n++; d-- }
     return n
 }
+
+fun plain(c: Long): String = java.math.BigDecimal.valueOf(c, 2).toPlainString()
+
+fun balanceOk(balance: Long, old: Long, new: Long) = balance - old + new >= 0

@@ -30,6 +30,8 @@ class IponViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(t: Tx) = viewModelScope.launch {
         if (state.value.saved(t.goalId) - t.amount >= 0) dao.delete(t)
     }
+    fun edit(g: Goal) = viewModelScope.launch { dao.update(g) }
+    fun edit(t: Tx) = viewModelScope.launch { dao.update(t) }
     fun clear() = viewModelScope.launch { dao.clear() }
     fun export(): String = JSONObject()
         .put("goals", JSONArray(state.value.goals.map { JSONObject().put("id", it.id).put("name", it.name).put("targetCentavos", it.target).put("paused", it.paused) }))

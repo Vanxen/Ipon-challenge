@@ -18,6 +18,7 @@ interface IponDao {
     @Update suspend fun update(goal: Goal)
     @Delete suspend fun delete(goal: Goal)
     @Insert suspend fun add(tx: Tx)
+    @Update suspend fun update(tx: Tx)
     @Delete suspend fun delete(tx: Tx)
     @Query("DELETE FROM Goal") suspend fun clear()
 }

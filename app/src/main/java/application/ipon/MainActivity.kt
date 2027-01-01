@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.padding(pad)) {
                         Crossfade(tab, label = "tab") {
                             when (it) {
-                                0 -> Home(s) { tab = 1 }
+                                0 -> Home(s) { t -> tab = t }
                                 1 -> Challenges(s, vm)
                                 2 -> Activity(s, vm)
                                 3 -> Analytics(s)
